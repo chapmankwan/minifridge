@@ -120,7 +120,7 @@ export default function App() {
                     )}
                 </header>
             )}
-            <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain ${view.kind === "session" || view.kind === "template" ? "" : "pb-[calc(7rem+env(safe-area-inset-bottom))]"}`}>
+            <div className={`scrollbar-hidden min-h-0 flex-1 overflow-y-auto overscroll-contain ${view.kind === "session" || view.kind === "template" ? "" : "pb-[calc(7rem+env(safe-area-inset-bottom))]"}`}>
                 <div
                     key={view.kind === "session" || view.kind === "template" ? `${view.kind}-${view.id}` : view.kind}
                     className={view.kind === "session" ? "session-view-enter h-full min-h-0" : undefined}
@@ -130,10 +130,16 @@ export default function App() {
             </div>
             {view.kind !== "session" && (
                 <footer className="absolute inset-x-0 bottom-0 z-10 items-center px-4 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-1">
-                    <SelectorTab
-                        selectedTab={view.kind}
-                        setSelectedTab={(tab) => setView({ kind: tab })}
+                    <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 -top-6 bottom-0 bg-linear-to-t from-mono-800/95 via-mono-800/75 to-transparent backdrop-blur-sm"
                     />
+                    <div className="relative z-10">
+                        <SelectorTab
+                            selectedTab={view.kind}
+                            setSelectedTab={(tab) => setView({ kind: tab })}
+                        />
+                    </div>
                 </footer>
             )}
         </main>

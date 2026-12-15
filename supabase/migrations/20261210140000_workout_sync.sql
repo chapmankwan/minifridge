@@ -112,7 +112,7 @@ begin
             v_operation = 'delete',
             v_timestamp
         )
-        on conflict (user_id, table_name, record_id) do update
+        on conflict on constraint workout_sync_records_pkey do update
         set
             payload = excluded.payload,
             deleted = excluded.deleted,

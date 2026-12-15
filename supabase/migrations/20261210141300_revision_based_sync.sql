@@ -86,7 +86,7 @@ begin
         end if;
 
         if v_base_revision = 0 then
-            insert into public.workout_sync_records (
+            insert into public.workout_sync_records as inserted_record (
                 user_id,
                 table_name,
                 record_id,
@@ -102,8 +102,8 @@ begin
                 v_operation = 'delete',
                 v_timestamp
             )
-            on conflict (user_id, table_name, record_id) do nothing
-            returning payload, deleted, client_updated_at, revision
+            on conflict on constraint workout_sync_records_pkey do nothing
+            returning inserted_record.payload, inserted_record.deleted, inserted_record.client_updated_at, inserted_record.revision
             into v_current_payload, v_current_deleted, v_current_timestamp, v_current_revision;
         else
             update public.workout_sync_records as current_record
@@ -116,13 +116,13 @@ begin
                 and current_record.table_name = v_table_name
                 and current_record.record_id = v_record_id
                 and current_record.revision = v_base_revision
-            returning payload, deleted, client_updated_at, revision
+            returning current_record.payload, current_record.deleted, current_record.client_updated_at, current_record.revision
             into v_current_payload, v_current_deleted, v_current_timestamp, v_current_revision;
         end if;
 
         v_accepted := found;
         if not v_accepted and v_base_revision > 0 then
-            insert into public.workout_sync_records (
+            insert into public.workout_sync_records as inserted_record (
                 user_id,
                 table_name,
                 record_id,
@@ -138,8 +138,8 @@ begin
                 v_operation = 'delete',
                 v_timestamp
             )
-            on conflict (user_id, table_name, record_id) do nothing
-            returning payload, deleted, client_updated_at, revision
+            on conflict on constraint workout_sync_records_pkey do nothing
+            returning inserted_record.payload, inserted_record.deleted, inserted_record.client_updated_at, inserted_record.revision
             into v_current_payload, v_current_deleted, v_current_timestamp, v_current_revision;
             v_accepted := found;
         end if;

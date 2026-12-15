@@ -153,7 +153,7 @@ export async function POST(request: Request) {
     }
     console.error("Could not push workout sync changes:", pushError);
     return Response.json({
-      error: "Could not save workout changes. Verify that the Supabase sync migration is installed.",
+      error: "Could not save workout changes. Sync will retry.",
     }, { status: 503 });
   }
 
