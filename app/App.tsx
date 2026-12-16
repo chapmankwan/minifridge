@@ -11,12 +11,12 @@ import { acceptanceBtn, baseBtn } from "@/components/ui";
 
 import { ActiveSession, SelectorTab, WorkoutTiles } from "@/components";
 
-import { ProfileView, WorkoutView } from "@/app/views";
+import { ProfileView, ProgressView, WorkoutView } from "@/app/views";
 import TemplateView from "@/components/TemplateView";
 import SessionView from "@/components/SessionView";
 import clsx from "clsx";
 
-type View = { kind: "home" | "workout" | "profile" } | { kind: "template"; id: string } | { kind: "session"; id: string };
+type View = { kind: "home" | "workout" | "profile" | "progress" } | { kind: "template"; id: string } | { kind: "session"; id: string };
 interface HomeProps {
     onOpenTemplate: (id: string) => void;
     onOpenSession: (id: string) => void;
@@ -53,7 +53,9 @@ export default function App() {
                     />
                 );
             case "profile":
-                return <ProfileView />;
+                return <ProfileView onOpenProgress={() => setView({ kind: "progress" })} />;
+            case "progress":
+                return <ProgressView onBack={() => setView({ kind: "profile" })} />;
             case "template":
                 return (
                     <TemplateView
@@ -70,7 +72,7 @@ export default function App() {
     };
 
     return (
-        <main className="relative mx-auto flex h-dvh w-full flex-col overflow-hidden p-4">
+        <main className="relative mx-auto flex h-dvh w-full flex-col overflow-hidden pt-[calc(1rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(1rem+env(safe-area-inset-bottom))] pl-[calc(1rem+env(safe-area-inset-left))]">
             {view.kind !== "session" && (
                 <header className="flex shrink-0 items-center justify-between gap-3 pb-2">
                     <div className="flex min-w-0 items-center gap-2">
@@ -131,7 +133,7 @@ export default function App() {
             {view.kind !== "session" && (
                 <footer className="absolute inset-x-0 bottom-0 z-10 items-center px-4 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-1">
                     <SelectorTab
-                        selectedTab={view.kind}
+                        selectedTab={view.kind === "progress" ? "profile" : view.kind}
                         setSelectedTab={(tab) => setView({ kind: tab })}
                     />
                 </footer>
