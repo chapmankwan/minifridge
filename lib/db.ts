@@ -24,6 +24,7 @@ export type TemplateTargetSet = {
   distanceMiles?: number;
   machineType?: string;
   setType?: SetType;
+  supersetWithEntryId?: string;
 };
 // Template entries store planned strength sets or cardio activities; legacy scalar fields remain readable.
 export type TemplateExercise = {
@@ -62,6 +63,7 @@ export type SessionSet = {
   machineType?: string;
   done: boolean;
   setType?: SetType;
+  supersetWithPosition?: number;
   updatedAt: number;
 };
 export type OutboxItem = { seq?: number; table: TableName; recordId: string; op: "put" | "delete"; payload?: unknown; ts: number };
@@ -170,11 +172,25 @@ export async function removeExerciseFromSession(sessionId: string, position: num
     const session = await db.sessions.get(sessionId);
     if (!session || session.status === "completed") return;
 
-    const exerciseSets = (await db.sessionSets.where("sessionId").equals(sessionId).toArray())
-      .filter((set) => set.position === position);
+    const allSets = await db.sessionSets.where("sessionId").equals(sessionId).toArray();
+    const exerciseSets = allSets.filter((set) => set.position === position);
     if (exerciseSets.length === 0) return;
 
     const timestamp = Date.now();
+    const linkedSets = allSets.filter((set) => set.supersetWithPosition === position);
+    for (const set of linkedSets) {
+      const updatedSet = { ...set, setType: "normal" as const, updatedAt: timestamp };
+      delete updatedSet.supersetWithPosition;
+      await db.sessionSets.put(updatedSet);
+      await db.outbox.add({
+        table: "sessionSets",
+        recordId: updatedSet.id,
+        op: "put",
+        payload: updatedSet,
+        ts: timestamp,
+      });
+    }
+
     await db.sessionSets.bulkDelete(exerciseSets.map((set) => set.id));
     await db.outbox.bulkAdd(exerciseSets.map((set) => ({
       table: "sessionSets" as const,
@@ -451,6 +467,7 @@ export async function startSession(templateId: string): Promise<string> {
   await db.transaction("rw", [db.exercises, db.templates, db.templateExercises, db.sessions, db.sessionSets, db.outbox], async () => {
     const template = await db.templates.get(templateId);
     const entries = await db.templateExercises.where("templateId").equals(templateId).sortBy("position");
+    const positionByEntryId = new Map(entries.map((entry) => [entry.id, entry.position]));
     const sets: Rec[] = [];
     for (const en of entries) {
       const exercise = await db.exercises.get(en.exerciseId);
@@ -485,6 +502,10 @@ export async function startSession(templateId: string): Promise<string> {
               : previousSet?.distanceMiles ?? 0,
           }),
           setType: target.setType ?? "normal",
+          ...(target.supersetWithEntryId !== undefined
+            && positionByEntryId.has(target.supersetWithEntryId)
+            ? { supersetWithPosition: positionByEntryId.get(target.supersetWithEntryId) }
+            : {}),
           done: false,
         });
       }

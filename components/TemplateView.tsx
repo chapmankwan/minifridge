@@ -3,7 +3,13 @@
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { db, patch, putMany, remove, startSession, type TemplateExercise, type TemplateTargetSet } from "@/lib/db";
-import { SET_TYPE_SHORT_LABELS, type SetType } from "@/lib/set-types";
+import {
+  getCountedSetNumber,
+  getSetTypeLabel,
+  getSetTypeTitle,
+  SET_TYPE_SHORT_LABELS,
+  type SetType,
+} from "@/lib/set-types";
 import { Num, acceptanceBtn, baseBtn } from "./ui";
 import { AddExercisesSheet, ExerciseActionsSheet, SettingSetTypeSheet } from "@/components";
 
@@ -32,6 +38,22 @@ export default function TemplateView({ id, onBack, onStartSession }: {
   const [setTypeTarget, setSetTypeTarget] = useState<{ entryId: string; setIndex: number } | null>(null);
   const [exerciseAction, setExerciseAction] = useState<{ entryId: string; exerciseId: string; mode: "menu" | "replace" } | null>(null);
   const names = new Map(exercises.map((e) => [e.id, e.name]));
+  const setTypeEntry = setTypeTarget
+    ? entries.find((entry) => entry.id === setTypeTarget.entryId)
+    : undefined;
+  const setTypeTargetSets = setTypeEntry ? getTargetSets(setTypeEntry) : [];
+  const setTypeTargetSet = setTypeTarget ? setTypeTargetSets[setTypeTarget.setIndex] : undefined;
+  const setTypeTitle = setTypeTargetSet
+    ? getSetTypeTitle(setTypeTargetSet.setType, getCountedSetNumber(setTypeTargetSets, setTypeTarget?.setIndex ?? -1))
+    : "Set type";
+  const supersetTargets = setTypeTarget
+    ? entries
+      .filter((entry) => entry.id !== setTypeTarget.entryId)
+      .map((entry) => ({
+        id: entry.id,
+        label: names.get(entry.exerciseId) ?? "Exercise",
+      }))
+    : [];
 
   	async function addSelectedExercises(exerciseIds: string[]) {
     const alreadyAdded = new Set(entries.map((entry) => entry.exerciseId));
@@ -92,17 +114,36 @@ export default function TemplateView({ id, onBack, onStartSession }: {
     if (!entry) return false;
     const exerciseName = names.get(entry.exerciseId) ?? "this exercise";
     if (!window.confirm(`Remove ${exerciseName} from this routine?`)) return false;
+    const linkedEntries = entries.filter((item) =>
+      item.id !== entryId
+      && getTargetSets(item).some((target) => target.supersetWithEntryId === entryId),
+    );
+    if (linkedEntries.length > 0) {
+      await putMany("templateExercises", linkedEntries.map((item) => ({
+        ...item,
+        targetSets: getTargetSets(item).map((target) => target.supersetWithEntryId === entryId
+          ? { ...target, setType: "normal" as const, supersetWithEntryId: undefined }
+          : target),
+      })));
+    }
     await remove("templateExercises", entryId);
     return true;
   }
 
-  async function updateSetType(setType: SetType) {
+  async function updateSetType(setType: SetType, supersetTargetId?: string) {
     if (!setTypeTarget) return;
     const entry = entries.find((item) => item.id === setTypeTarget.entryId);
     if (!entry) return;
+    if (setType === "superset" && !supersetTargetId) return;
 
     const targetSets = getTargetSets(entry).map((target, index) =>
-      index === setTypeTarget.setIndex ? { ...target, setType } : target,
+      index === setTypeTarget.setIndex
+        ? {
+          ...target,
+          setType,
+          supersetWithEntryId: setType === "superset" ? supersetTargetId : undefined,
+        }
+        : target,
     );
     await updateTargetSets(entry, targetSets);
     setSetTypeTarget(null);
@@ -192,7 +233,19 @@ export default function TemplateView({ id, onBack, onStartSession }: {
                   <span aria-hidden="true" />
                 </div>
                 <ul className="my-2 space-y-2">
-                  {targetSets.map((target, index) => (
+                  {targetSets.map((target, index) => {
+                    const setType = target.setType ?? "normal";
+                    const countedNumber = getCountedSetNumber(targetSets, index);
+                    const setLabel = setType === "normal"
+                      ? `Set ${countedNumber ?? 1}`
+                      : getSetTypeLabel(setType);
+                    const supersetPartner = target.supersetWithEntryId
+                      ? entries.find((entry) => entry.id === target.supersetWithEntryId)
+                      : undefined;
+                    const supersetPartnerName = supersetPartner
+                      ? names.get(supersetPartner.exerciseId) ?? "Exercise"
+                      : undefined;
+                    return (
                     <li key={`${en.id}-target-${index}`} className="grid grid-cols-[2.5rem_1fr_1fr_2rem] items-center gap-2">
                       {isCardio ? (
                         <span className="grid min-h-10 place-items-center rounded-lg bg-mono-600 text-xs font-medium text-mono-100">
@@ -201,16 +254,12 @@ export default function TemplateView({ id, onBack, onStartSession }: {
                       ) : (
                         <button
                           type="button"
-                          aria-label={`Set ${index + 1} type${target.setType ? `: ${target.setType}` : ""}`}
+                          aria-label={getSetTypeTitle(target.setType, countedNumber)}
+                          title={setType === "superset" ? `Superset with ${supersetPartnerName ?? "another exercise"}` : undefined}
                           onClick={() => setSetTypeTarget({ entryId: en.id, setIndex: index })}
-                          className="mb-1 flex min-h-10 flex-col items-center justify-center rounded-lg bg-mono-600 text-base font-medium text-mono-100 hover:bg-mono-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lavender-300"
+                          className="grid size-6 place-items-center rounded-md bg-mono-600 text-[10px] font-medium text-mono-100 hover:bg-mono-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lavender-300"
                         >
-                          {index + 1}
-                          {target.setType && target.setType !== "normal" && (
-                            <span className="text-[8px] leading-none text-lavender-200">
-                              {SET_TYPE_SHORT_LABELS[target.setType]}
-                            </span>
-                          )}
+                          {setType === "normal" ? countedNumber : SET_TYPE_SHORT_LABELS[setType]}
                         </button>
                       )}
                       {isCardio ? (
@@ -241,7 +290,7 @@ export default function TemplateView({ id, onBack, onStartSession }: {
                       ) : (
                         <>
                           <Num
-                            label="Weight (lbs)"
+                            label={`${setLabel} weight in pounds`}
                             hideLabel
                             value={target.weight}
                             onCommit={(weight) => {
@@ -251,7 +300,7 @@ export default function TemplateView({ id, onBack, onStartSession }: {
                             }}
                           />
                           <Num
-                            label="Target reps"
+                            label={`${setLabel} target reps`}
                             hideLabel
                             value={target.reps}
                             onCommit={(reps) => {
@@ -269,14 +318,15 @@ export default function TemplateView({ id, onBack, onStartSession }: {
                       <button
                         type="button"
                         disabled={targetSets.length === 1}
-                        aria-label={`Remove ${isCardio ? "activity" : "set"} ${index + 1}`}
+                        aria-label={`Remove ${isCardio ? `activity ${index + 1}` : setLabel}`}
                         onClick={() => void deleteTargetSet(en, index)}
                         className="grid size-8 place-items-center rounded-full text-blush-300 hover:bg-mono-600 disabled:cursor-not-allowed disabled:opacity-30"
                       >
                         <span aria-hidden="true">×</span>
                       </button>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
                 <button
                   type="button"
@@ -323,7 +373,9 @@ export default function TemplateView({ id, onBack, onStartSession }: {
 
       {setTypeTarget && (
         <SettingSetTypeSheet
-          title={`Set ${setTypeTarget.setIndex + 1} type`}
+          title={setTypeTitle}
+          supersetTargets={supersetTargets}
+          initialSupersetTargetId={setTypeTargetSet?.supersetWithEntryId}
           onClose={() => setSetTypeTarget(null)}
           onSelect={updateSetType}
         />

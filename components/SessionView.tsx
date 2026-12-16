@@ -15,7 +15,12 @@ import {
 	replaceSessionExercise,
 	type SessionSet,
 } from "@/lib/db";
-import { SET_TYPE_SHORT_LABELS } from "@/lib/set-types";
+import {
+	getCountedSetNumber,
+	getSetTypeLabel,
+	getSetTypeTitle,
+	SET_TYPE_SHORT_LABELS,
+} from "@/lib/set-types";
 import { acceptanceBtn, btn, baseBtn, Num, refusalBtn } from "./ui";
 import { SwipeToDelete } from "./swipe-to-delete";
 import clsx from "clsx";
@@ -117,6 +122,19 @@ export default function SessionView({ id, onBack }: { id: string; onBack: () => 
 	for (const s of [...sets].sort((a, b) => a.position - b.position || a.setNumber - b.setNumber)) {
 		groups.set(s.position, [...(groups.get(s.position) ?? []), s]);
 	}
+	const setOptionsGroup = setOptionsTarget ? groups.get(setOptionsTarget.position) ?? [] : [];
+	const setOptionsIndex = setOptionsGroup.findIndex((set) => set.id === setOptionsTarget?.id);
+	const setOptionsTitle = setOptionsTarget
+		? getSetTypeTitle(setOptionsTarget.setType, getCountedSetNumber(setOptionsGroup, setOptionsIndex))
+		: "Set type";
+	const supersetTargets = setOptionsTarget
+		? [...groups.entries()]
+			.filter(([position]) => position !== setOptionsTarget.position)
+			.map(([position, group]) => ({
+				id: String(position),
+				label: names.get(group[0].exerciseId) ?? "Exercise",
+			}))
+		: [];
 
 	useEffect(() => {
 		setRestTimerReadyKey(null);
@@ -206,8 +224,17 @@ export default function SessionView({ id, onBack }: { id: string; onBack: () => 
 		await deleteSessionSet(id, set.position, set.id);
 	}
 
-	async function changeSetType(set: SessionSet, setType: NonNullable<SessionSet["setType"]>) {
-		await patch("sessionSets", set.id, { setType });
+	async function changeSetType(
+		set: SessionSet,
+		setType: NonNullable<SessionSet["setType"]>,
+		supersetTargetId?: string,
+	) {
+		if (setType === "superset" && !supersetTargetId) return;
+		const supersetWithPosition = supersetTargetId === undefined ? undefined : Number(supersetTargetId);
+		await patch("sessionSets", set.id, {
+			setType,
+			supersetWithPosition: setType === "superset" ? supersetWithPosition : undefined,
+		});
 	}
 
 	async function updateSetCompletion(set: SessionSet, isCardio: boolean, done: boolean) {
@@ -401,12 +428,23 @@ export default function SessionView({ id, onBack }: { id: string; onBack: () => 
 						<span aria-hidden="true" />
 					</div>
 					<ul className="mt-1 space-y-1">
-						{group.map((s) => {
+						{group.map((s, setIndex) => {
 							const previous = previousSets.get(s.id);
+							const setType = s.setType ?? "normal";
+							const countedNumber = getCountedSetNumber(group, setIndex);
+							const setLabel = setType === "normal"
+								? `Set ${countedNumber ?? 1}`
+								: getSetTypeLabel(setType);
+							const supersetPartner = s.supersetWithPosition === undefined
+								? undefined
+								: groups.get(s.supersetWithPosition)?.[0];
+							const supersetPartnerName = supersetPartner
+								? names.get(supersetPartner.exerciseId) ?? "Exercise"
+								: undefined;
 							return (
 							<li key={`${s.id}:${s.exerciseId}`}>
 								<SwipeToDelete
-									label={`${isCardio ? "activity" : "set"} ${s.setNumber} of ${names.get(s.exerciseId) ?? "exercise"}`}
+									label={`${isCardio ? `activity ${s.setNumber}` : setLabel} of ${names.get(s.exerciseId) ?? "exercise"}`}
 									onDelete={() => void deleteSet(group, s)}
 								>
 									<div className="grid grid-cols-[2rem_repeat(3,minmax(0,1fr))_2rem] items-center gap-2 p-0.5">
@@ -417,16 +455,12 @@ export default function SessionView({ id, onBack }: { id: string; onBack: () => 
 										) : (
 										<button
 											type="button"
-											aria-label={`Set ${s.setNumber} type${s.setType ? `: ${s.setType}` : ""}`}
+											aria-label={getSetTypeTitle(s.setType, countedNumber)}
+											title={setType === "superset" ? `Superset with ${supersetPartnerName ?? "another exercise"}` : undefined}
 											onClick={() => setSetOptionsTarget(s)}
-											className="cursor-pointer flex size-7 flex-col items-center justify-center rounded-md bg-mono-600 text-[10px] font-medium text-mono-100 hover:bg-mono-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lavender-300"
+											className="cursor-pointer grid size-6 place-items-center rounded-md bg-mono-600 text-[10px] font-medium text-mono-100 hover:bg-mono-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lavender-300"
 										>
-											{s.setType && s.setType === "normal" && s.setNumber}
-											{s.setType && s.setType !== "normal" && (
-												<span className="text-[8px] leading-none text-lavender-200">
-													{SET_TYPE_SHORT_LABELS[s.setType]}
-												</span>
-											)}
+											{setType === "normal" ? countedNumber : SET_TYPE_SHORT_LABELS[setType]}
 										</button>
 										)}
 										{isCardio ? (
@@ -468,12 +502,12 @@ export default function SessionView({ id, onBack }: { id: string; onBack: () => 
 														? `${previous.weight}×${previous.reps}`
 														: "—"}
 												</span>
-												<Num label={`Set ${s.setNumber} weight`} hideLabel value={s.weight} onCommit={(v) => patch("sessionSets", s.id, { weight: v })} />
-												<Num label={`Set ${s.setNumber} reps`} hideLabel value={s.reps} onCommit={(v) => patch("sessionSets", s.id, { reps: Math.round(v) })} />
+												<Num label={`${setLabel} weight`} hideLabel value={s.weight} onCommit={(v) => patch("sessionSets", s.id, { weight: v })} />
+												<Num label={`${setLabel} reps`} hideLabel value={s.reps} onCommit={(v) => patch("sessionSets", s.id, { reps: Math.round(v) })} />
 											</>
 										)}
 										<input
-											type="checkbox" className="size-5 justify-self-center accent-lavender-500" aria-label={`${isCardio ? "Activity" : "Set"} ${s.setNumber} done`}
+											type="checkbox" className="size-5 justify-self-center accent-lavender-500" aria-label={`${isCardio ? `Activity ${s.setNumber}` : setLabel} done`}
 											checked={s.done} onChange={(e) => void updateSetCompletion(s, isCardio, e.target.checked)}
 										/>
 									</div>
@@ -510,9 +544,13 @@ export default function SessionView({ id, onBack }: { id: string; onBack: () => 
 			</div>
 			{setOptionsTarget && (
 				<SettingSetTypeSheet
-					title={`Set ${setOptionsTarget.setNumber} type`}
+					title={setOptionsTitle}
+					supersetTargets={supersetTargets}
+					initialSupersetTargetId={setOptionsTarget.supersetWithPosition === undefined
+						? undefined
+						: String(setOptionsTarget.supersetWithPosition)}
 					onClose={() => setSetOptionsTarget(null)}
-					onSelect={(setType) => changeSetType(setOptionsTarget, setType)}
+					onSelect={(setType, targetId) => changeSetType(setOptionsTarget, setType, targetId)}
 				/>
 			)}
 			{exerciseAction?.mode === "menu" && (
