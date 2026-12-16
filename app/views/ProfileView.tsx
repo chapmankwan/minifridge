@@ -120,10 +120,9 @@ function ProgressChart({ title, unit, points }: {
             </figcaption>
             <svg
                 viewBox={`0 0 ${width} 132`}
-                preserveAspectRatio="none"
                 role="img"
                 aria-label={`${title}: ${chartDescription}`}
-                className="h-32 w-full overflow-visible"
+                className="aspect-[320/132] w-full overflow-visible"
             >
                 <title>{title}</title>
                 {[0, 0.5, 1].map((fraction) => {
