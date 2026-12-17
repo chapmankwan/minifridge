@@ -201,6 +201,82 @@ export async function removeExerciseFromSession(sessionId: string, position: num
   });
 }
 
+export async function reorderSessionExercises(sessionId: string, orderedPositions: number[]) {
+  return db.transaction("rw", [db.sessions, db.sessionSets, db.outbox], async () => {
+    const session = await db.sessions.get(sessionId);
+    if (!session || session.status === "completed") return false;
+
+    const allSets = await db.sessionSets.where("sessionId").equals(sessionId).toArray();
+    const positions = [...new Set(allSets.map((set) => set.position))].sort((a, b) => a - b);
+    const positionSet = new Set(positions);
+    if (
+      orderedPositions.length !== positions.length
+      || new Set(orderedPositions).size !== positions.length
+      || orderedPositions.some((position) => !positionSet.has(position))
+    ) return false;
+    if (orderedPositions.every((position, index) => position === positions[index])) return true;
+
+    const positionMap = new Map(orderedPositions.map((position, index) => [position, positions[index]]));
+    const timestamp = Date.now();
+    const updatedSets = allSets.map((set) => {
+      const position = positionMap.get(set.position);
+      if (position === undefined) throw new Error("Cannot reorder an exercise with an invalid position.");
+
+      const updatedSet: SessionSet = { ...set, position, updatedAt: timestamp };
+      if (set.supersetWithPosition !== undefined) {
+        const supersetPosition = positionMap.get(set.supersetWithPosition);
+        if (supersetPosition === undefined) {
+          delete updatedSet.supersetWithPosition;
+          updatedSet.setType = "normal";
+        } else {
+          updatedSet.supersetWithPosition = supersetPosition;
+        }
+      }
+      return updatedSet;
+    });
+
+    await db.sessionSets.bulkPut(updatedSets);
+    await db.outbox.bulkAdd(updatedSets.map((set) => ({
+      table: "sessionSets" as const,
+      recordId: set.id,
+      op: "put" as const,
+      payload: set,
+      ts: timestamp,
+    })));
+    return true;
+  });
+}
+
+export async function reorderTemplateExercises(templateId: string, orderedEntryIds: string[]) {
+  return db.transaction("rw", [db.templateExercises, db.outbox], async () => {
+    const entries = (await db.templateExercises.where("templateId").equals(templateId).toArray())
+      .sort((a, b) => a.position - b.position);
+    const entryById = new Map(entries.map((entry) => [entry.id, entry]));
+    if (
+      orderedEntryIds.length !== entries.length
+      || new Set(orderedEntryIds).size !== entries.length
+      || orderedEntryIds.some((entryId) => !entryById.has(entryId))
+    ) return false;
+    if (orderedEntryIds.every((entryId, index) => entryId === entries[index]?.id)) return true;
+
+    const timestamp = Date.now();
+    const updatedEntries = orderedEntryIds.map((entryId, position) => {
+      const entry = entryById.get(entryId);
+      if (!entry) throw new Error("Cannot reorder an exercise that is no longer in this template.");
+      return { ...entry, position, updatedAt: timestamp };
+    });
+    await db.templateExercises.bulkPut(updatedEntries);
+    await db.outbox.bulkAdd(updatedEntries.map((entry) => ({
+      table: "templateExercises" as const,
+      recordId: entry.id,
+      op: "put" as const,
+      payload: entry,
+      ts: timestamp,
+    })));
+    return true;
+  });
+}
+
 export async function replaceSessionExercise(
   sessionId: string,
   position: number,

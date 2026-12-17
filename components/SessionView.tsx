@@ -10,6 +10,7 @@ import {
 	finishSession,
 	getPreviousSetsForSession,
 	patch,
+	reorderSessionExercises,
 	removeExerciseFromSession,
 	removeSession,
 	replaceSessionExercise,
@@ -25,7 +26,7 @@ import { acceptanceBtn, btn, baseBtn, Num, refusalBtn } from "./ui";
 import { SwipeToDelete } from "./swipe-to-delete";
 import clsx from "clsx";
 import { EllipsisVerticalIcon } from "@/app/icons";
-import { AddExercisesSheet, ExerciseActionsSheet, formatRestDuration, REST_TIMER_MAX_SECONDS, RestTimerSheet, SettingSetTypeSheet } from "@/components";
+import { AddExercisesSheet, ExerciseActionsSheet, formatRestDuration, REST_TIMER_MAX_SECONDS, ReorderExercisesSheet, RestTimerSheet, SettingSetTypeSheet } from "@/components";
 
 type RestTimerState = {
 	durationSecondsByExercise: Record<string, number>;
@@ -93,6 +94,7 @@ export default function SessionView({ id, onBack }: { id: string; onBack: () => 
 	const [setOptionsTarget, setSetOptionsTarget] = useState<SessionSet | null>(null);
 	const [exerciseAction, setExerciseAction] = useState<{ position: number; exerciseId: string; mode: "menu" | "replace" } | null>(null);
 	const [isAddingExercise, setIsAddingExercise] = useState(false);
+	const [isReorderingExercises, setIsReorderingExercises] = useState(false);
 	const [restTimerExerciseId, setRestTimerExerciseId] = useState<string | null>(null);
 	const [now, setNow] = useState(() => Date.now());
 	const [restTimer, setRestTimer] = useState<RestTimerState>(REST_TIMER_OFF);
@@ -122,6 +124,7 @@ export default function SessionView({ id, onBack }: { id: string; onBack: () => 
 	for (const s of [...sets].sort((a, b) => a.position - b.position || a.setNumber - b.setNumber)) {
 		groups.set(s.position, [...(groups.get(s.position) ?? []), s]);
 	}
+	const orderedPositions = [...groups.keys()].sort((a, b) => a - b);
 	const setOptionsGroup = setOptionsTarget ? groups.get(setOptionsTarget.position) ?? [] : [];
 	const setOptionsIndex = setOptionsGroup.findIndex((set) => set.id === setOptionsTarget?.id);
 	const setOptionsTitle = setOptionsTarget
@@ -293,7 +296,7 @@ export default function SessionView({ id, onBack }: { id: string; onBack: () => 
 				</button>
 				<div className="min-w-0 flex-1 text-center">
 					<h2 className="truncate text-lg font-semibold">{session?.name}</h2>
-					{session && <p className="text-xs text-slate-400">{new Date(session.startedAt).toLocaleDateString()}</p>}
+					{session && <p className="text-xs text-mono-400">{new Date(session.startedAt).toLocaleDateString()}</p>}
 				</div>
 				<div className="flex gap-2">
 					{isActiveSession && (
@@ -348,11 +351,21 @@ export default function SessionView({ id, onBack }: { id: string; onBack: () => 
 				<p role="alert" className="shrink-0 text-center text-xs text-blush-300">{restTimerError}</p>
 			)}
 
-			<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-mono-700">
+			<div className="scrollbar-hidden min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-mono-700">
 				{groups.size === 0 && <p className="text-mono-400">No sets or activities yet. Add an exercise to start your workout.</p>}
+				{isActiveSession && groups.size > 1 && (
+					<button
+						type="button"
+						className={clsx(baseBtn, "my-2 w-full")}
+						onClick={() => setIsReorderingExercises(true)}
+					>
+						Reorder exercises
+					</button>
+				)}
 				<div className="space-y-2">
 				{[...groups.values()].map((group) => {
 					const isCardio = exerciseTypes.get(group[0].exerciseId) === "cardio";
+					const groupPosition = group[0].position;
 					const exerciseId = group[0].exerciseId;
 					const exerciseName = names.get(exerciseId) ?? "Exercise";
 					const restDuration = getRestDuration(restTimer, exerciseId);
@@ -580,6 +593,18 @@ export default function SessionView({ id, onBack }: { id: string; onBack: () => 
 					onSubmit={addExercisesToSession}
 					data={exercises}
 					routineOption={Boolean(session?.templateId)}
+				/>
+			)}
+			{isReorderingExercises && (
+				<ReorderExercisesSheet
+					exercises={orderedPositions.flatMap((position) => {
+						const group = groups.get(position);
+						return group
+							? [{ id: String(position), name: names.get(group[0].exerciseId) ?? "Unknown exercise" }]
+							: [];
+					})}
+					onClose={() => setIsReorderingExercises(false)}
+					onSave={(orderedIds) => reorderSessionExercises(id, orderedIds.map(Number))}
 				/>
 			)}
 			{restTimerExerciseId && (

@@ -2,7 +2,16 @@
 
 import { useState } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { db, patch, putMany, remove, startSession, type TemplateExercise, type TemplateTargetSet } from "@/lib/db";
+import {
+  db,
+  patch,
+  putMany,
+  remove,
+  reorderTemplateExercises,
+  startSession,
+  type TemplateExercise,
+  type TemplateTargetSet,
+} from "@/lib/db";
 import {
   getCountedSetNumber,
   getSetTypeLabel,
@@ -11,7 +20,7 @@ import {
   type SetType,
 } from "@/lib/set-types";
 import { Num, acceptanceBtn, baseBtn } from "./ui";
-import { AddExercisesSheet, ExerciseActionsSheet, SettingSetTypeSheet } from "@/components";
+import { AddExercisesSheet, ExerciseActionsSheet, ReorderExercisesSheet, SettingSetTypeSheet } from "@/components";
 
 import clsx from "clsx";
 import { EllipsisVerticalIcon } from "@/app/icons";
@@ -35,6 +44,7 @@ export default function TemplateView({ id, onBack, onStartSession }: {
   const exerciseTypes = new Map(exercises.map((exercise) => [exercise.id, exercise.type ?? "strength"]));
   const machineTypes = new Map(exercises.map((exercise) => [exercise.id, exercise.machineType]));
   const [isSheetOpen, setIsSheetOpen] = useState(false);
+  const [isReorderingExercises, setIsReorderingExercises] = useState(false);
   const [setTypeTarget, setSetTypeTarget] = useState<{ entryId: string; setIndex: number } | null>(null);
   const [exerciseAction, setExerciseAction] = useState<{ entryId: string; exerciseId: string; mode: "menu" | "replace" } | null>(null);
   const names = new Map(exercises.map((e) => [e.id, e.name]));
@@ -184,9 +194,19 @@ export default function TemplateView({ id, onBack, onStartSession }: {
         Start workout
       </button>
 
-      <button className={clsx(baseBtn, "w-full")} onClick={() => setIsSheetOpen(true)}>
-        Add Exercises
-      </button>
+      <div className="flex gap-2">
+        <button className={clsx(baseBtn, "flex-1")} onClick={() => setIsSheetOpen(true)}>
+          Add Exercises
+        </button>
+        <button
+          type="button"
+          className={clsx(baseBtn, "flex-1")}
+          disabled={entries.length < 2}
+          onClick={() => setIsReorderingExercises(true)}
+        >
+          Reorder
+        </button>
+      </div>
 
       {entries.length === 0 && <p className="text-mono-400">No exercises yet</p>}
       <div className="min-h-0 flex-1 flex-col overflow-y-auto">
@@ -346,6 +366,16 @@ export default function TemplateView({ id, onBack, onStartSession }: {
           onClose={() => setIsSheetOpen(false)}
           onSubmit={addSelectedExercises}
           data={exercises}
+        />
+      )}
+      {isReorderingExercises && (
+        <ReorderExercisesSheet
+          exercises={entries.map((entry) => ({
+            id: entry.id,
+            name: names.get(entry.exerciseId) ?? "Unknown exercise",
+          }))}
+          onClose={() => setIsReorderingExercises(false)}
+          onSave={(orderedIds) => reorderTemplateExercises(id, orderedIds)}
         />
       )}
 

@@ -45,7 +45,7 @@ export const WorkoutTiles = ({ label, startedAt, durationSeconds, totalVolume, r
                         strokeWidth="1.7"
                         strokeLinecap="round"
                         strokeLinejoin="round"
-                        className="size-4 shrink-0 text-amber-300"
+                        className="size-4 shrink-0 text-pale-300"
                     >
                         <circle cx="12" cy="8" r="5" />
                         <path d="m8.6 11.7-1.1 9L12 18l4.5 2.7-1.1-9" />

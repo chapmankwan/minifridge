@@ -81,7 +81,7 @@ export default function App() {
                             role="status"
                             aria-label={`${online ? "Online" : "Offline"}; ${pending > 0 ? `${pending} unsynced changes` : "all changes synced"}`}
                             title={`${online ? "Online" : "Offline"} · ${pending > 0 ? `${pending} unsynced` : "synced"}`}
-                            className="flex shrink-0 items-center gap-1 text-slate-400"
+                            className="flex shrink-0 items-center gap-1 text-mono-400"
                         >
                             <svg
                                 aria-hidden="true"
@@ -91,7 +91,7 @@ export default function App() {
                                 strokeWidth="1.8"
                                 strokeLinecap="round"
                                 strokeLinejoin="round"
-                                className={`size-4 ${online ? "text-green-400" : "text-red-400"}`}
+                                className={`size-4 ${online ? "text-mint-400" : "text-blush-400"}`}
                             >
                                 <path d="M2.5 8.8a15 15 0 0 1 19 0M5.5 12a10 10 0 0 1 13 0m-10 3.2a5 5 0 0 1 7 0" />
                                 <circle cx="12" cy="18.5" r="1" fill="currentColor" stroke="none" />
