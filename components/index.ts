@@ -7,3 +7,4 @@ export * from "./sheet/add-exercises";
 export * from "./sheet/setting-set-type";
 export * from "./sheet/exercise-actions";
 export * from "./sheet/rest-timer";
+export * from "./sheet/reorder-exercises";

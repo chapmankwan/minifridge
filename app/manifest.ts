@@ -9,8 +9,8 @@ export default function manifest(): MetadataRoute.Manifest {
     scope: "/",
     display: "standalone",
     orientation: "portrait",
-    theme_color: "#5778c5",
-    background_color: "#5778c5",
+    theme_color: "#222222",
+    background_color: "#222222",
     icons: [
       { src: "/icons/apple-touch-icon.png", sizes: "180x180", type: "image/png", purpose: "any" },
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

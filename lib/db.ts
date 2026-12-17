@@ -24,6 +24,7 @@ export type TemplateTargetSet = {
   distanceMiles?: number;
   machineType?: string;
   setType?: SetType;
+  supersetWithEntryId?: string;
 };
 // Template entries store planned strength sets or cardio activities; legacy scalar fields remain readable.
 export type TemplateExercise = {
@@ -62,6 +63,7 @@ export type SessionSet = {
   machineType?: string;
   done: boolean;
   setType?: SetType;
+  supersetWithPosition?: number;
   updatedAt: number;
 };
 export type OutboxItem = { seq?: number; table: TableName; recordId: string; op: "put" | "delete"; payload?: unknown; ts: number };
@@ -170,11 +172,25 @@ export async function removeExerciseFromSession(sessionId: string, position: num
     const session = await db.sessions.get(sessionId);
     if (!session || session.status === "completed") return;
 
-    const exerciseSets = (await db.sessionSets.where("sessionId").equals(sessionId).toArray())
-      .filter((set) => set.position === position);
+    const allSets = await db.sessionSets.where("sessionId").equals(sessionId).toArray();
+    const exerciseSets = allSets.filter((set) => set.position === position);
     if (exerciseSets.length === 0) return;
 
     const timestamp = Date.now();
+    const linkedSets = allSets.filter((set) => set.supersetWithPosition === position);
+    for (const set of linkedSets) {
+      const updatedSet = { ...set, setType: "normal" as const, updatedAt: timestamp };
+      delete updatedSet.supersetWithPosition;
+      await db.sessionSets.put(updatedSet);
+      await db.outbox.add({
+        table: "sessionSets",
+        recordId: updatedSet.id,
+        op: "put",
+        payload: updatedSet,
+        ts: timestamp,
+      });
+    }
+
     await db.sessionSets.bulkDelete(exerciseSets.map((set) => set.id));
     await db.outbox.bulkAdd(exerciseSets.map((set) => ({
       table: "sessionSets" as const,
@@ -182,6 +198,82 @@ export async function removeExerciseFromSession(sessionId: string, position: num
       op: "delete" as const,
       ts: timestamp,
     })));
+  });
+}
+
+export async function reorderSessionExercises(sessionId: string, orderedPositions: number[]) {
+  return db.transaction("rw", [db.sessions, db.sessionSets, db.outbox], async () => {
+    const session = await db.sessions.get(sessionId);
+    if (!session || session.status === "completed") return false;
+
+    const allSets = await db.sessionSets.where("sessionId").equals(sessionId).toArray();
+    const positions = [...new Set(allSets.map((set) => set.position))].sort((a, b) => a - b);
+    const positionSet = new Set(positions);
+    if (
+      orderedPositions.length !== positions.length
+      || new Set(orderedPositions).size !== positions.length
+      || orderedPositions.some((position) => !positionSet.has(position))
+    ) return false;
+    if (orderedPositions.every((position, index) => position === positions[index])) return true;
+
+    const positionMap = new Map(orderedPositions.map((position, index) => [position, positions[index]]));
+    const timestamp = Date.now();
+    const updatedSets = allSets.map((set) => {
+      const position = positionMap.get(set.position);
+      if (position === undefined) throw new Error("Cannot reorder an exercise with an invalid position.");
+
+      const updatedSet: SessionSet = { ...set, position, updatedAt: timestamp };
+      if (set.supersetWithPosition !== undefined) {
+        const supersetPosition = positionMap.get(set.supersetWithPosition);
+        if (supersetPosition === undefined) {
+          delete updatedSet.supersetWithPosition;
+          updatedSet.setType = "normal";
+        } else {
+          updatedSet.supersetWithPosition = supersetPosition;
+        }
+      }
+      return updatedSet;
+    });
+
+    await db.sessionSets.bulkPut(updatedSets);
+    await db.outbox.bulkAdd(updatedSets.map((set) => ({
+      table: "sessionSets" as const,
+      recordId: set.id,
+      op: "put" as const,
+      payload: set,
+      ts: timestamp,
+    })));
+    return true;
+  });
+}
+
+export async function reorderTemplateExercises(templateId: string, orderedEntryIds: string[]) {
+  return db.transaction("rw", [db.templateExercises, db.outbox], async () => {
+    const entries = (await db.templateExercises.where("templateId").equals(templateId).toArray())
+      .sort((a, b) => a.position - b.position);
+    const entryById = new Map(entries.map((entry) => [entry.id, entry]));
+    if (
+      orderedEntryIds.length !== entries.length
+      || new Set(orderedEntryIds).size !== entries.length
+      || orderedEntryIds.some((entryId) => !entryById.has(entryId))
+    ) return false;
+    if (orderedEntryIds.every((entryId, index) => entryId === entries[index]?.id)) return true;
+
+    const timestamp = Date.now();
+    const updatedEntries = orderedEntryIds.map((entryId, position) => {
+      const entry = entryById.get(entryId);
+      if (!entry) throw new Error("Cannot reorder an exercise that is no longer in this template.");
+      return { ...entry, position, updatedAt: timestamp };
+    });
+    await db.templateExercises.bulkPut(updatedEntries);
+    await db.outbox.bulkAdd(updatedEntries.map((entry) => ({
+      table: "templateExercises" as const,
+      recordId: entry.id,
+      op: "put" as const,
+      payload: entry,
+      ts: timestamp,
+    })));
+    return true;
   });
 }
 
@@ -451,6 +543,7 @@ export async function startSession(templateId: string): Promise<string> {
   await db.transaction("rw", [db.exercises, db.templates, db.templateExercises, db.sessions, db.sessionSets, db.outbox], async () => {
     const template = await db.templates.get(templateId);
     const entries = await db.templateExercises.where("templateId").equals(templateId).sortBy("position");
+    const positionByEntryId = new Map(entries.map((entry) => [entry.id, entry.position]));
     const sets: Rec[] = [];
     for (const en of entries) {
       const exercise = await db.exercises.get(en.exerciseId);
@@ -485,6 +578,10 @@ export async function startSession(templateId: string): Promise<string> {
               : previousSet?.distanceMiles ?? 0,
           }),
           setType: target.setType ?? "normal",
+          ...(target.supersetWithEntryId !== undefined
+            && positionByEntryId.has(target.supersetWithEntryId)
+            ? { supersetWithPosition: positionByEntryId.get(target.supersetWithEntryId) }
+            : {}),
           done: false,
         });
       }

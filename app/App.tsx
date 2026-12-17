@@ -11,12 +11,12 @@ import { acceptanceBtn, baseBtn } from "@/components/ui";
 
 import { ActiveSession, SelectorTab, WorkoutTiles } from "@/components";
 
-import { ProfileView, WorkoutView } from "@/app/views";
+import { ProfileView, ProgressView, WorkoutView } from "@/app/views";
 import TemplateView from "@/components/TemplateView";
 import SessionView from "@/components/SessionView";
 import clsx from "clsx";
 
-type View = { kind: "home" | "workout" | "profile" } | { kind: "template"; id: string } | { kind: "session"; id: string };
+type View = { kind: "home" | "workout" | "profile" | "progress" } | { kind: "template"; id: string } | { kind: "session"; id: string };
 interface HomeProps {
     onOpenTemplate: (id: string) => void;
     onOpenSession: (id: string) => void;
@@ -53,7 +53,9 @@ export default function App() {
                     />
                 );
             case "profile":
-                return <ProfileView />;
+                return <ProfileView onOpenProgress={() => setView({ kind: "progress" })} />;
+            case "progress":
+                return <ProgressView onBack={() => setView({ kind: "profile" })} />;
             case "template":
                 return (
                     <TemplateView
@@ -70,7 +72,7 @@ export default function App() {
     };
 
     return (
-        <main className="relative mx-auto flex h-dvh w-full flex-col overflow-hidden p-4">
+        <main className="relative mx-auto flex h-dvh w-full flex-col overflow-hidden pt-[calc(1rem+env(safe-area-inset-top))] pr-[calc(1rem+env(safe-area-inset-right))] pb-[calc(1rem+env(safe-area-inset-bottom))] pl-[calc(1rem+env(safe-area-inset-left))]">
             {view.kind !== "session" && (
                 <header className="flex shrink-0 items-center justify-between gap-3 pb-2">
                     <div className="flex min-w-0 items-center gap-2">
@@ -79,7 +81,7 @@ export default function App() {
                             role="status"
                             aria-label={`${online ? "Online" : "Offline"}; ${pending > 0 ? `${pending} unsynced changes` : "all changes synced"}`}
                             title={`${online ? "Online" : "Offline"} · ${pending > 0 ? `${pending} unsynced` : "synced"}`}
-                            className="flex shrink-0 items-center gap-1 text-slate-400"
+                            className="flex shrink-0 items-center gap-1 text-mono-400"
                         >
                             <svg
                                 aria-hidden="true"
@@ -89,7 +91,7 @@ export default function App() {
                                 strokeWidth="1.8"
                                 strokeLinecap="round"
                                 strokeLinejoin="round"
-                                className={`size-4 ${online ? "text-green-400" : "text-red-400"}`}
+                                className={`size-4 ${online ? "text-mint-400" : "text-blush-400"}`}
                             >
                                 <path d="M2.5 8.8a15 15 0 0 1 19 0M5.5 12a10 10 0 0 1 13 0m-10 3.2a5 5 0 0 1 7 0" />
                                 <circle cx="12" cy="18.5" r="1" fill="currentColor" stroke="none" />
@@ -130,16 +132,10 @@ export default function App() {
             </div>
             {view.kind !== "session" && (
                 <footer className="absolute inset-x-0 bottom-0 z-10 items-center px-4 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-1">
-                    <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-x-0 -top-6 bottom-0 bg-linear-to-t from-mono-800/95 via-mono-800/75 to-transparent backdrop-blur-sm"
+                    <SelectorTab
+                        selectedTab={view.kind === "progress" ? "profile" : view.kind}
+                        setSelectedTab={(tab) => setView({ kind: tab })}
                     />
-                    <div className="relative z-10">
-                        <SelectorTab
-                            selectedTab={view.kind}
-                            setSelectedTab={(tab) => setView({ kind: tab })}
-                        />
-                    </div>
                 </footer>
             )}
         </main>

@@ -53,7 +53,7 @@ export function SwipeToDelete({ children, label, onDelete }: SwipeToDeleteProps)
           aria-label={`Delete ${label}`}
           tabIndex={offset === -DELETE_ACTION_WIDTH ? 0 : -1}
           onClick={onDelete}
-          className="h-full w-full touch-manipulation bg-blush-700 px-1 text-xs font-medium text-white focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-white"
+          className="h-full w-full touch-manipulation bg-blush-700 px-1 text-xs font-medium text-mono-50 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-mono-50"
         >
           Delete
         </button>
